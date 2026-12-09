@@ -104,10 +104,11 @@ switch ($type) {
         $to_finish = $object->getCardsByStatus('a_terminer');
         $to_paint = $object->getCardsByStatus('a_peindre');
         $to_ship = $object->getCardsByStatus('a_expedier');
-        $planned_cards = $object->getPlannedCards(1, 52, $year);
+        // Toutes les semaines ayant des lignes planifiées, toutes années confondues
+        $planned_cards = $object->getPlannedCards(0, 0, null);
 
         $title = $langs->trans('ExportGlobal');
-        $subtitle = "Export global du planning de production - Année $year";
+        $subtitle = "Export global du planning de production";
         break;
         
     default:
@@ -1706,7 +1707,11 @@ function renderPlannedCardsByWeek($planned_cards, $langs)
         // Titre de semaine avec sommes à gauche
         echo '<div class="week-title">';
         echo '<span class="week-qty-summary">' . $qty_badges . '</span>';
-        echo '<span class="week-title-text">SEMAINE ' . sprintf('%02d', $week) . ' - ' . count($week_data['cards']) . ' éléments</span>';
+        $week_label = 'SEMAINE ' . sprintf('%02d', isset($week_data['semaine']) ? $week_data['semaine'] : $week);
+        if (isset($week_data['annee'])) {
+            $week_label .= ' / ' . $week_data['annee'];
+        }
+        echo '<span class="week-title-text">' . $week_label . ' - ' . count($week_data['cards']) . ' éléments</span>';
         echo '</div>';
         
         // Grouper les cartes par groupe

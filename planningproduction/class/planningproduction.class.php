@@ -501,14 +501,17 @@ class PlanningProduction extends CommonObject
      *
      * @param int $start_week Semaine de début
      * @param int $nb_weeks Nombre de semaines
-     * @param int $year Année
+     * @param int|null $year Année. Si null : toutes les semaines ayant des lignes,
+     *                       toutes années confondues, clés "AAAA-SS" triées chronologiquement
+     *                       ($start_week et $nb_weeks sont alors ignorés)
      * @return array Tableau des cartes planifiées par semaine
      */
     public function getPlannedCards($start_week, $nb_weeks, $year)
     {
         $planned_cards = array();
-        
-        for ($i = 0; $i < $nb_weeks; $i++) {
+        $all_weeks = ($year === null);
+
+        for ($i = 0; !$all_weeks && $i < $nb_weeks; $i++) {
             $week = $start_week + $i;
             if ($week > 52) break;
             
@@ -556,10 +559,12 @@ class PlanningProduction extends CommonObject
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."commande_extrafields c_ef ON c.rowid = c_ef.fk_object ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."commandedet_extrafields cd_ef ON cd.rowid = cd_ef.fk_object ";
         
-        $sql .= "WHERE pp.annee = ".((int) $year)." ";
-        $sql .= "AND pp.semaine >= ".((int) $start_week)." ";
-        $sql .= "AND pp.semaine < ".((int) ($start_week + $nb_weeks))." ";
-        $sql .= "AND c.fk_statut IN (1, 2) ";
+        $sql .= "WHERE c.fk_statut IN (1, 2) ";
+        if (!$all_weeks) {
+            $sql .= "AND pp.annee = ".((int) $year)." ";
+            $sql .= "AND pp.semaine >= ".((int) $start_week)." ";
+            $sql .= "AND pp.semaine < ".((int) ($start_week + $nb_weeks))." ";
+        }
         $sql .= "AND cd.fk_product != 299 "; // Exclure le produit Vernis
 
         // Exclure les cartes avec statut "À TERMINER" ou "BON POUR EXPÉDITION"
@@ -571,7 +576,7 @@ class PlanningProduction extends CommonObject
         $sql .= "INNER JOIN ".MAIN_DB_PREFIX."expedition e ON ed.fk_expedition = e.rowid ";
         $sql .= "WHERE ed.fk_elementdet = cd.rowid AND e.fk_statut > 0), 0) ";
         
-        $sql .= " ORDER BY pp.semaine ASC, pp.ordre_semaine ASC, pp.ordre_groupe ASC";
+        $sql .= " ORDER BY ".($all_weeks ? "pp.annee ASC, " : "")."pp.semaine ASC, pp.ordre_semaine ASC, pp.ordre_groupe ASC";
 
         dol_syslog(get_class($this)."::getPlannedCards", LOG_DEBUG);
         $resql = $this->db->query($sql);
@@ -609,20 +614,35 @@ class PlanningProduction extends CommonObject
                     'fp_transmise' => $obj->fp_transmise,
                     'has_vn' => !empty($obj->has_vn),
                     'groupe' => $obj->groupe_nom ?: 'Groupe par défaut',
-                    'semaine' => $obj->semaine
+                    'semaine' => $obj->semaine,
+                    'annee' => $obj->annee
                 );
-                
-                if (isset($planned_cards[$obj->semaine])) {
-                    $planned_cards[$obj->semaine]['cards'][] = $card;
-                    $planned_cards[$obj->semaine]['elements']++;
-                    
-                    // Compter les groupes uniques par semaine
-                    if (!isset($groups_by_week[$obj->semaine])) {
-                        $groups_by_week[$obj->semaine] = array();
+
+                $week_key = $obj->semaine;
+                if ($all_weeks) {
+                    $week_key = sprintf('%04d-%02d', $obj->annee, $obj->semaine);
+                    if (!isset($planned_cards[$week_key])) {
+                        $planned_cards[$week_key] = array(
+                            'elements' => 0,
+                            'groups' => 0,
+                            'cards' => array(),
+                            'semaine' => (int) $obj->semaine,
+                            'annee' => (int) $obj->annee
+                        );
                     }
-                    if (!in_array($obj->groupe_nom, $groups_by_week[$obj->semaine])) {
-                        $groups_by_week[$obj->semaine][] = $obj->groupe_nom;
-                        $planned_cards[$obj->semaine]['groups']++;
+                }
+
+                if (isset($planned_cards[$week_key])) {
+                    $planned_cards[$week_key]['cards'][] = $card;
+                    $planned_cards[$week_key]['elements']++;
+
+                    // Compter les groupes uniques par semaine
+                    if (!isset($groups_by_week[$week_key])) {
+                        $groups_by_week[$week_key] = array();
+                    }
+                    if (!in_array($obj->groupe_nom, $groups_by_week[$week_key])) {
+                        $groups_by_week[$week_key][] = $obj->groupe_nom;
+                        $planned_cards[$week_key]['groups']++;
                     }
                 }
                 
